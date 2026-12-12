@@ -52,16 +52,30 @@ enum ItemPatch {
     static func event(_ event: EKEvent, _ change: Mutation) throws {
         let values = change.values
         if values["location"] != nil || change.clear.contains("location") { event.location = values["location"] }
-        if let allDay = values["allDay"] { event.isAllDay = allDay == "true" }
+        let wasAllDay = event.isAllDay
+        let previousStart = event.startDate
+        let previousEnd = event.endDate
+        if let allDay = values["allDay"], (allDay == "true") != wasAllDay {
+            event.isAllDay = allDay == "true"
+        }
         if event.isAllDay {
-            if values["allDay"] != nil { event.timeZone = nil }
+            if !wasAllDay { event.timeZone = nil }
         } else if let zone = values["timeZone"] {
             event.timeZone = try DateText.zone(zone)
-        } else if let start = values["start"], change.action == .create || values["allDay"] == "false" {
+        } else if let start = values["start"], change.action == .create || wasAllDay {
+            // Editing a time on an existing timed event must retain its named time zone.
             event.timeZone = try Temporal.offsetZone(start)
         }
-        if let start = values["start"] { event.startDate = try Temporal.date(start, in: .current) }
-        if let end = values["end"] { event.endDate = try Temporal.date(end, in: .current) }
+        if let start = values["start"] {
+            event.startDate = try Temporal.date(start, in: .current)
+        } else if let previousStart, event.startDate != previousStart {
+            event.startDate = previousStart
+        }
+        if let end = values["end"] {
+            event.endDate = try Temporal.date(end, in: .current)
+        } else if let previousEnd, event.endDate != previousEnd {
+            event.endDate = previousEnd
+        }
         try common(event, change)
     }
 

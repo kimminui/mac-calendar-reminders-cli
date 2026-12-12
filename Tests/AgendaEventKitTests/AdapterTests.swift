@@ -103,6 +103,22 @@ struct AdapterTests {
         #expect(event.notes == "Text")
     }
 
+    @Test func editingOneEndpointRetainsNamedZone() throws {
+        let store = EKEventStore()
+        let event = EKEvent(eventStore: store)
+        try ItemPatch.event(event, Mutation(kind: .event, action: .create, values: [
+            "start": "2027-06-15T10:00:00Z", "end": "2027-06-15T11:00:00Z",
+            "timeZone": "America/Los_Angeles",
+        ]))
+        let end = event.endDate
+        try ItemPatch.event(event, Mutation(kind: .event, action: .update, values: [
+            "start": "2027-06-15T10:30:00Z", "allDay": "false"
+        ]))
+        #expect(event.timeZone?.identifier == "America/Los_Angeles")
+        #expect(event.endDate == end)
+        #expect(try event.startDate == Temporal.instant("2027-06-15T10:30:00Z"))
+    }
+
     @Test func patchUnsavedReminderClearsOnlySelectedFields() throws {
         let store = EKEventStore()
         let reminder = EKReminder(eventStore: store)

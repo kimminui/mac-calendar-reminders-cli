@@ -12,9 +12,8 @@ extension EventKitReader {
             guard let due = item.due, let list = item.containerID else { return nil }
             var start = due
             if due.count == 19 {
-                let components = Calendar(identifier: .gregorian)
                 let instant = try Temporal.date(due, in: .gmt)
-                var utc = components
+                var utc = Calendar(identifier: .gregorian)
                 utc.timeZone = .gmt
                 let parts = utc.dateComponents([.year, .month, .day, .hour, .minute, .second], from: instant)
                 guard let local = Self.dueDate(parts, in: timeZone) else { return nil }

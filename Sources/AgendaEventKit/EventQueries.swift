@@ -73,7 +73,7 @@ extension EventKitReader {
         // that fallback when the caller supplied a particular occurrence.
         let first = store.event(withIdentifier: id)
         guard let occurrence else {
-            guard let first else { throw Self.notFound }
+            guard let first, (first.eventIdentifier ?? first.calendarItemIdentifier) == id else { throw Self.notFound }
             return first
         }
         let original = try Temporal.instant(occurrence)
@@ -87,7 +87,8 @@ extension EventKitReader {
             calendars: first?.calendar.map { [$0] }
         )
         let matchesID = store.events(matching: range).filter(matches)
-        guard matchesID.count == 1, let event = matchesID.first else { throw Self.notFound }
+        guard matchesID.count < 2 else { throw Self.conflict }
+        guard let event = matchesID.first else { throw Self.notFound }
         return event
     }
 

@@ -117,7 +117,11 @@ extension EventKitReader: AgendaWriter {
         try ItemPatch.event(event, change)
         try requireAccess(.events)
         try store.save(event, span: span, commit: true)
-        let occurrence = event.occurrenceDate.map { DateText.timestamp($0, in: .gmt) }
+        // Moving or detaching an event can change its ID. Only the saved object's
+        // identity may be used for verification, never a guessed title match.
+        let recurring = event.hasRecurrenceRules || event.isDetached
+        let occurrence = recurring ? event.occurrenceDate.map { DateText.timestamp($0, in: .gmt) } : nil
+        if recurring && occurrence == nil { throw Self.unknown }
         return try verify(change, id: event.eventIdentifier, occurrence: occurrence)
     }
 
@@ -144,13 +148,36 @@ extension EventKitReader: AgendaWriter {
         guard let id, !id.isEmpty else { throw Self.unknown }
         let reader = EventKitReader()
         do {
+            if change.action == .delete {
+                try reader.requireAccess(change.kind.service)
+                let missing: Bool
+                switch change.kind {
+                case .calendar, .reminderList:
+                    missing = reader.store.calendar(withIdentifier: id) == nil
+                case .reminder:
+                    missing = reader.store.calendarItem(withIdentifier: id) == nil
+                case .event:
+                    if let occurrence {
+                        do {
+                            _ = try reader.resolveEvent(id: id, occurrence: occurrence)
+                            missing = false
+                        } catch let error as CLIError where error.code == "NOT_FOUND" {
+                            missing = true
+                        }
+                    } else {
+                        missing = reader.store.event(withIdentifier: id) == nil
+                    }
+                }
+                // A failed conversion, ambiguous lookup or revoked permission
+                // cannot be used as evidence of deletion.
+                try reader.requireAccess(change.kind.service)
+                guard missing else { throw Self.unknown }
+                return nil
+            }
             let result = try reader.get(change.kind, id: id, occurrence: occurrence)
-            guard change.action != .delete, result.id == id else { throw Self.unknown }
+            guard result.id == id else { throw Self.unknown }
             // MutationService compares every supplied or explicitly cleared field.
             return result
-        } catch let error as CLIError where error.code == "NOT_FOUND" && change.action == .delete {
-            guard reader.status(change.kind.service) == .fullAccess else { throw Self.unknown }
-            return nil
         } catch {
             throw Self.unknown
         }
