@@ -111,14 +111,23 @@ struct CommandTests {
         let patch = try #require(store.writes.first)
         #expect(patch.clear == ["notes"])
         #expect(patch.values == ["priority": "5"])
-        let dry = try await execute("calendar delete", ["--id", "a", "--dry-run"], store: store)
-        #expect((dry["data"] as? [String: Any])?["dryRun"] as? Bool == true)
+        let dry = try await execute("calendar delete", ["--id", "a", "--dry-run", "--fields", "id"], store: store)
+        let result = try #require(dry["data"] as? [String: Any])
+        #expect(result["dryRun"] as? Bool == true)
+        #expect(result["verified"] as? Bool == false)
+        #expect(result["replayed"] as? Bool == false)
+        #expect((result["warnings"] as? [String])?.count == 1)
+        #expect(result["record"] == nil)
         #expect(store.writes.count == 1)
     }
 
     @Test func rejectsInvalidOptionsBeforeWrites() throws {
         let update = try #require(Catalog.commands.first { $0.command == "reminder update" })
+        let valid = try Input(spec: update, arguments: ["--input", #"{"id":"a","title":"a:\"b:c\""}"#])
+        #expect(valid["title"] == "a:\"b:c\"")
         for text in [#"{"id":"a","priority":true}"#, #"{"id":"a","title":null}"#,
+                     #"{"id":"a","id":"b"}"#, #"{"id":"a","\u0069d":"b"}"#,
+                     #"{"id":"a","dry-run":true,"dry-run":false}"#,
                      #"{"id":"a","notes":null,"clear":["notes"]}"#, #"{"id":"a","bogus":1}"#] {
             #expect(throws: CLIError.self) { try Input(spec: update, arguments: ["--input", text]) }
         }

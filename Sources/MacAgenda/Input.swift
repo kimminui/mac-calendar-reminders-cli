@@ -93,9 +93,21 @@ struct Input {
 
     private mutating func mergeJSON(_ raw: String) throws {
         let data = raw == "-" ? try Self.readPipe() : Data(raw.utf8)
-        guard data.count <= Self.maxBytes,
+        guard data.count <= Self.maxBytes, String(data: data, encoding: .utf8) != nil,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw invalid("Supply a JSON object up to 1 MiB.")
+            throw invalid("Supply a UTF-8 JSON object up to 1 MiB.")
+        }
+        // JSONSerialization coalesces repeated names, including escaped aliases.
+        // Only flat objects and arrays of scalars belong to this input grammar.
+        var quoted = false, escaped = false, names = 0
+        for byte in data {
+            if escaped { escaped = false }
+            else if quoted && byte == 0x5C { escaped = true }
+            else if byte == 0x22 { quoted.toggle() }
+            else if !quoted && byte == 0x3A { names += 1 }
+        }
+        guard names == object.count, !data.contains(0) else {
+            throw invalid("Use a flat UTF-8 JSON object with unique keys.")
         }
         let known = spec.arguments + spec.options
         for key in object.keys.sorted() {

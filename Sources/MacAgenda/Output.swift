@@ -13,11 +13,16 @@ struct Output {
 
     private func filter(_ value: Any) -> Any {
         guard !input.fields.isEmpty, let dictionary = value as? [String: Any] else { return value }
-        return dictionary.filter { input.fields.contains($0.key) }
+        let safety = input.isWrite ? ["dryRun", "verified", "replayed", "warnings", "scope"] : []
+        return dictionary.filter { input.fields.contains($0.key) || safety.contains($0.key) }
     }
 
     func single(_ value: some Encodable) throws {
         try render(filter(Self.object(value)))
+    }
+
+    func schema(_ value: [String: Any]) throws {
+        try render(filter(value))
     }
 
     func collection<T: Encodable>(_ rows: [T], day: DailyAgenda? = nil) throws {

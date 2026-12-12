@@ -82,7 +82,7 @@ extension Input {
                                message: "\(name) access: \(state.rawValue). Check System Settings > Privacy & Security.")
             }
             try output.single([name: state.rawValue])
-        case "schema": try output.render(Discovery.schema(self["command"]))
+        case "schema": try output.schema(Discovery.schema(self["command"]))
         case "capabilities": try output.single(Discovery.capabilities)
         case "calendars", "lists":
             let rows = try store.containers(spec.command == "calendars" ? .events : .reminders)

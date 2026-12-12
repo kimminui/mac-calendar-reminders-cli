@@ -112,8 +112,11 @@ enum Catalog {
             .init("auth request", "Explicitly request full access to one service.", [dry], "object",
                   access, arguments: [service]),
             .init("schema", "Discover commands, response fields and validation rules.",
-                  [.init("command", "A complete command path, e.g. 'event create'.")], "CommandCatalog", [:]),
-            .init("capabilities", "Report supported features and limits.", [], "CapabilityMatrix", [:]),
+                  [.init("command", "A complete command path, e.g. 'event create'.")], "CommandCatalog",
+                  ["version": "string", "commands": "CommandSpec[]", "resources": "object",
+                   "accessStates": "string[]", "response": "object", "exitCodes": "object", "input": "string"]),
+            .init("capabilities", "Report supported features and limits.", [], "CapabilityMatrix",
+                  ["supported": "string[]", "conditional": "string[]", "unsupported": "string[]"]),
             .init("calendars", "List event calendars (legacy output).", page, "array", legacyFields),
             .init("lists", "List reminder lists (legacy output).", page, "array", legacyFields),
             .init("agenda", "Read events and due reminders for one local day.",
@@ -164,7 +167,7 @@ enum Catalog {
 
     private static func write(_ kind: Resource, _ action: Action) -> CommandSpec {
         let creating = action == .create
-        var rules: [String] = []
+        var rules = ["Field selection preserves dryRun, verified, replayed, warnings and scope when present."]
         var opts: [OptionSpec] = [dry]
         if creating {
             opts.append(.init("idempotency-key", "Durable local operation key for retries."))

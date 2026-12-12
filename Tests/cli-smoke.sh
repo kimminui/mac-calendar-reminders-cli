@@ -9,9 +9,9 @@ import subprocess
 import sys
 
 
-def run(*args, status=0):
+def run(*args, status=0, stdin=None):
     result = subprocess.run(
-        [sys.argv[1], *args], capture_output=True, text=True, timeout=10
+        [sys.argv[1], *args], input=stdin, capture_output=True, text=True, timeout=10
     )
     assert result.returncode == status, (args, result.returncode)
     if status and "--json" not in args:
@@ -35,6 +35,10 @@ help_text = run("--help")
 assert "macagenda" in help_text and re.search(r"^\s+agenda\s", help_text, re.MULTILINE)
 version = run("--version").strip()
 assert re.match(r"^\d+\.\d+\.\d+", version)
+schema = payload("schema", "--fields", "commands", "--command", "event create")
+assert list(schema) == ["commands"] and [c["command"] for c in schema["commands"]] == ["event create"]
+caps = payload("capabilities", "--fields", "unsupported")
+assert list(caps) == ["unsupported"] and "subtasks" in caps["unsupported"]
 
 doctor = payload("doctor")
 assert doctor["version"] == version
@@ -50,5 +54,14 @@ payload("agenda", "--only", "events", "--include-completed", status=2)
 payload("auth", "request", "invalid-service", status=2)
 payload("doctor", "--unknown-option", status=2)
 run("doctor", "--unknown-option", status=2)
+assert json.loads(run("doctor", "--input", "-", "--json", stdin='{"fields":"version"}'))["data"] == {"version": version}
+for malformed in ('{', '[]', '{"fields":"version","fields":"os"}', '{"fields":"unsupported"}', ' ' * 1048577):
+    error = json.loads(run("doctor", "--input", "-", "--json", stdin=malformed, status=2))
+    assert error["error"]["code"] == "INVALID_ARGUMENT"
+for kind in ("event", "reminder", "calendar", "reminder-list"):
+    refusal = json.loads(run(kind, "delete", "--id", "test-only", "--json", status=1))
+    assert refusal["error"]["code"] == "CONFIRMATION_REQUIRED"
+    if kind in ("calendar", "reminder-list"):
+        assert "all items" in refusal["error"]["message"]
 print("CLI smoke tests passed.")
 PY
