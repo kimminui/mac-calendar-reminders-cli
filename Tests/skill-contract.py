@@ -13,6 +13,8 @@ schema = json.loads(subprocess.check_output([binary, "schema", "--json"], timeou
 assert schema["ok"] and schema["schemaVersion"] == 1
 commands = {x["command"]: x for x in schema["data"]["commands"]}
 assert len(commands) == len(schema["data"]["commands"])
+assert {"from", "to"} == {opt["name"] for opt in commands["event conflicts"]["options"] if opt["required"]}
+assert not any("today" in rule for rule in commands["event conflicts"]["conditions"])
 seen = set()
 count = 0
 
@@ -54,7 +56,8 @@ def validate(command, args):
         assert values.get("dry-run") == [True] and "confirm" not in values
 
 
-for path in sorted(skill.rglob("*.md")) + [root / "docs/AGENT_INTEGRATION.md"]:
+guides = [root / "docs" / name for name in ("AGENT_INTEGRATION.md", "CLI_SPEC.md", "CAPABILITIES.md")]
+for path in sorted(skill.rglob("*.md")) + guides:
     for line_number, line in enumerate(path.read_text().splitlines(), start=1):
         if not line.startswith("macagenda "):
             continue
@@ -66,7 +69,8 @@ for path in sorted(skill.rglob("*.md")) + [root / "docs/AGENT_INTEGRATION.md"]:
             validate(command, tokens[len(command.split()):])
         except Exception as exc:
             raise AssertionError(f"{path.name}:{line_number} no longer matches the schema") from exc
-        seen.add(command)
+        if skill in path.parents:
+            seen.add(command)
         count += 1
 
 assert seen == commands.keys(), commands.keys() - seen

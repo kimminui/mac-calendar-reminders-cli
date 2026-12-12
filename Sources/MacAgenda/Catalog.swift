@@ -146,8 +146,12 @@ enum Catalog {
                     ]
                     if conflicts { options.append(.init("exclude-id", "Exclude events with this ID.")) }
                     else { options.append(date) }
-                    rules.append("Supply --date or both --from and --to. Conflicts require both endpoints.")
-                    rules.append(kind == .event ? "Default period is today." : "Default includes undated reminders and all dates.")
+                    if conflicts {
+                        rules.append("Supply both --from and --to. The end is exclusive.")
+                    } else {
+                        rules.append("Use --date or both --from and --to to select a period.")
+                        rules.append(kind == .event ? "Default period is today." : "Default includes undated reminders and all dates.")
+                    }
                 }
                 if kind == .reminder {
                     options.append(.init("status", "Filter by completion or due date. Default all.",
@@ -218,7 +222,8 @@ enum Catalog {
                 }
             }
         }
-        return CommandSpec("\(kind.rawValue) \(action.rawValue)", "\(action.rawValue.capitalized) a \(kind.rawValue).",
+        let target = kind == .event ? "an event" : "a " + kind.rawValue.replacingOccurrences(of: "-", with: " ")
+        return CommandSpec("\(kind.rawValue) \(action.rawValue)", "\(action.rawValue.capitalized) \(target).",
                            opts, "MutationResult", mutationFields, conditions: rules)
     }
 }
