@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.kimminui.macagenda</string>
+    <key>CFBundleName</key>
+    <string>macagenda</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>macagenda reads calendars and events to show the agenda you request.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>macagenda reads reminder lists and due dates to show the agenda you request.</string>
+</dict>
+</plist>

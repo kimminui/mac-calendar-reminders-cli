@@ -8,7 +8,7 @@ Fork `mac-calendar-reminders-cli`, clone your fork, and create a branch from `ma
 
 ```sh
 swift build
-swift test
+Scripts/test.sh
 swift run macagenda doctor --json
 ```
 
