@@ -14,10 +14,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "AgendaCore"),
+        .target(name: "AgendaEventKit", dependencies: ["AgendaCore"]),
         .executableTarget(
             name: "MacAgenda",
             dependencies: [
-                "AgendaCore",
+                "AgendaCore", "AgendaEventKit",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             linkerSettings: [
@@ -28,5 +29,6 @@ let package = Package(
             ]
         ),
         .testTarget(name: "AgendaCoreTests", dependencies: ["AgendaCore"]),
+        .testTarget(name: "AgendaEventKitTests", dependencies: ["AgendaCore", "AgendaEventKit"]),
     ]
 )
