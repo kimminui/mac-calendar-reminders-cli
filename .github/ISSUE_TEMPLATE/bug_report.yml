@@ -1,0 +1,36 @@
+name: Bug report
+description: Report unexpected behavior in macagenda.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use fictional titles, accounts, and identifiers.
+        Leave out private notes, addresses, and raw calendar output.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your macOS version, macagenda version or commit, and where you ran the command.
+      placeholder: macOS 15.5, commit abc1234, Terminal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Show a minimal command with fictional data. For date issues, include a sample date and time zone.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: A short description or an error code is enough.
+    validations:
+      required: true

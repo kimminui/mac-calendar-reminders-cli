@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a command, output change, or workflow for macagenda.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: Describe the task and where you get stuck today. Use fictional data in this public issue.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: What would a useful result look like?
+      description: An example command, JSON response, or description of the behavior would help.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area does this affect?
+      multiple: true
+      options:
+        - Calendar
+        - Reminders
+        - Agent integration
+        - Other
