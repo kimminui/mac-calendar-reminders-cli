@@ -5,6 +5,7 @@ import Foundation
 /// Keep legacy data shapes intact. Pagination metadata lives beside 'data'.
 struct Output {
     let input: Input
+    var jsonSink: ((Data) -> Void)? = nil
 
     static func object(_ value: some Encodable) throws -> Any {
         try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))
@@ -45,7 +46,7 @@ struct Output {
         if input.flag("json") {
             var payload: [String: Any] = ["schemaVersion": 1, "ok": true, "data": value]
             if !page.isEmpty { payload["page"] = page }
-            try Self.write(payload)
+            try Self.write(payload, sink: jsonSink)
         } else if let values = value as? [[String: Any]] {
             table(values)
         } else if let data = value as? [String: Any], let values = data["items"] as? [[String: Any]] {
@@ -62,11 +63,11 @@ struct Output {
         }
     }
 
-    private static func write(_ value: Any, pretty: Bool = false) throws {
+    private static func write(_ value: Any, pretty: Bool = false, sink: ((Data) -> Void)? = nil) throws {
         var options: JSONSerialization.WritingOptions = [.sortedKeys, .withoutEscapingSlashes]
         if pretty { options.insert(.prettyPrinted) }
         let data = try JSONSerialization.data(withJSONObject: value, options: options)
-        print(String(decoding: data, as: UTF8.self))
+        if let sink { sink(data) } else { print(String(decoding: data, as: UTF8.self)) }
     }
 
     private func field(_ text: String) -> String {

@@ -58,8 +58,9 @@ extension Input {
     }
 
     @MainActor
-    func execute(using store: any AgendaWriter) async throws {
-        let output = Output(input: self)
+    func execute(using store: any AgendaWriter, journal: WriteJournal = WriteJournal(),
+                 jsonSink: ((Data) -> Void)? = nil) async throws {
+        let output = Output(input: self, jsonSink: jsonSink)
         switch spec.command {
         case "doctor", "auth status":
             var states = Dictionary(uniqueKeysWithValues: Service.allCases.map {
@@ -97,7 +98,7 @@ extension Input {
             guard path.count == 2, let kind = Resource(rawValue: path[0]) else { throw invalid("Unknown resource.") }
             if let action = Action(rawValue: path[1]) {
                 let change = mutation(kind, action)
-                let result = try await MutationService.perform(change, using: store)
+                let result = try await MutationService.perform(change, using: store, journal: journal)
                 try output.single(result)
             } else if path[1] == "get", let id = self["id"] {
                 try output.single(store.get(kind, id: id, occurrence: self["occurrence"]))

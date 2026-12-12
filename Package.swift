@@ -22,6 +22,7 @@ let package = Package(
                 ])
             ]
         ),
+        .testTarget(name: "MacAgendaTests", dependencies: ["AgendaCore", "MacAgenda"]),
         .testTarget(name: "AgendaCoreTests", dependencies: ["AgendaCore"]),
         .testTarget(name: "AgendaEventKitTests", dependencies: ["AgendaCore", "AgendaEventKit"]),
     ]
