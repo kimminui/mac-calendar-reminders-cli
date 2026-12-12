@@ -4,15 +4,34 @@ Bug reports, documentation fixes, tests, and code changes are welcome. For a new
 
 ## Build and test
 
-Fork `mac-calendar-reminders-cli`, clone your fork, and create a branch from `main`. On macOS 14 or later with a Swift 6 toolchain, run these commands from the repository root.
+Fork `mac-calendar-reminders-cli`, clone your fork, and create a branch from `main`. On macOS 14 or later with Swift 6 and Python 3, run these commands from the repository root.
 
 ```sh
-swift build
+swift build -Xswiftc -warnings-as-errors
 Scripts/test.sh
-swift run macagenda doctor --json
+swift build -c release
+Tests/install-smoke.sh .build/release/macagenda
+.build/release/macagenda doctor --json
 ```
 
-Use `doctor` to check permission status locally. Unit tests should work without access to Calendars or Reminders. Use synthetic fixtures with fixed dates and explicit time zones. For manual EventKit checks, use a dedicated test calendar or list with made-up entries.
+The default suite uses synthetic records and unsaved EventKit objects. It also checks the CLI's response and error streams and compares the examples in the skill with the command catalog. The installer test uses a temporary home and checks that unmanaged files and the write journal survive. The diagnostics command only inspects the permission state.
+
+See [architecture](docs/ARCHITECTURE.md) for module responsibilities. Use fixed dates, explicit time zones and a unique temporary journal. Keep platform calls in AgendaEventKit and exercise the core against a fake repository. For new commands, update the catalog, implementation, [CLI specification](docs/CLI_SPEC.md), [feature matrix](docs/CAPABILITIES.md) and [skill](skills/apple-agenda/SKILL.md) together.
+
+## Optional live integration test
+
+**This test saves and deletes real entries.** Only use a disposable macOS account with no personal or shared data, after explicitly authorizing both services for the test runner. Create one empty calendar and one empty reminder list, both named `macagenda-test`. Confirm they are writable and obtain their exact identifiers from `calendar list` and `reminder-list list` in that account. Replace both placeholders below.
+
+```sh
+MACAGENDA_LIVE_TESTS=1 \
+MACAGENDA_TEST_CALENDAR_ID='isolated-calendar-id' \
+MACAGENDA_TEST_LIST_ID='isolated-list-id' \
+Scripts/test.sh
+```
+
+The test preflights both IDs and names before creating uniquely titled entries. It edits their notes, completes and reopens the reminder, and attempts to remove only those entries after rechecking identity. It never requests permission. Access granted to an installed CLI may differ from test-runner access. If interrupted or verification fails, inspect both isolated containers for leftover test data. Keep these variables unset in CI and normal development.
+
+For release review, follow the [packaging checklist](docs/RELEASE.md). Use a clean checkout and test the extracted archive before requesting a release.
 
 ## Open a pull request
 
