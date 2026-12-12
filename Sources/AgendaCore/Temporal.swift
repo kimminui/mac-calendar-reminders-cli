@@ -29,6 +29,26 @@ public enum Temporal {
         return try instant(text)
     }
 
+    /// EventKit can supply a floating wall clock that falls inside a gap or fold
+    /// in the *viewer's* zone. Use the same Calendar resolution as its components.
+    /// Never normalize a newly supplied CLI time through this path.
+    static func storedDate(_ text: String, in zone: TimeZone) throws -> Date {
+        if text.utf8.count == 10 { return try DateText.dayInterval(text, in: zone).start }
+        if text.utf8.count != 19 {
+            // Stored instants are already formatted by the adapter. Avoid a
+            // calendar search per endpoint when sorting large event windows.
+            guard let date = try? Date(text, strategy: .iso8601) else { throw invalid }
+            return date
+        }
+        let wall = try local(text, in: .gmt, rejectAmbiguous: false)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: wall)
+        calendar.timeZone = zone
+        guard let result = calendar.date(from: parts) else { throw invalid }
+        return result
+    }
+
     private static var invalid: CLIError {
         CLIError(code: "INVALID_ARGUMENT", message: "Use a valid date or ISO timestamp with seconds and an explicit offset.")
     }

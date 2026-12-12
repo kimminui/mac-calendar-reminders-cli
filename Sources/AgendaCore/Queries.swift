@@ -71,14 +71,14 @@ public struct RecordQuery: Sendable {
                 if let completed, completed != row.completed { continue }
                 if status == .undated && row.due != nil { continue }
                 if let due = row.due {
-                    key = try Temporal.date(due, in: tz)
+                    key = try Temporal.storedDate(due, in: tz)
                     if let bounds, key < bounds.start || key >= bounds.end { continue }
                     if status == .overdue && key >= (Temporal.isDay(due) ? today.start : now) { continue }
                 } else if status == .overdue || bounds != nil { continue }
             } else if kind == .event, let start = row.start {
-                key = try Temporal.date(start, in: tz)
+                key = try Temporal.storedDate(start, in: tz)
                 if let bounds, let end = row.end {
-                    let finish = try Temporal.date(end, in: tz)
+                    let finish = try Temporal.storedDate(end, in: tz)
                     guard key < bounds.end, finish > bounds.start || (key == finish && key == bounds.start) else { continue }
                     if conflicts && key == finish { continue }
                 }

@@ -40,6 +40,26 @@ struct TemporalTests {
 
 @MainActor
 struct QueryTests {
+    @Test func storedFloatingRemindersSurviveClockChanges() async throws {
+        let store = QueryStore()
+        var query = RecordQuery()
+        query.zone = "America/New_York"
+        let times = ["2026-11-01T01:30:00", "2026-03-08T02:30:00", "2026-03-08T03:00:00-04:00"]
+        store.rows = times.enumerated().map { index, due in
+            var row = AgendaRecord(kind: .reminder, id: String(index), title: "Task", writable: true, revision: "v")
+            row.due = due
+            return row
+        }
+        let rows = try await query.read(.reminder, using: store)
+        #expect(rows.compactMap(\.due) == [times[2], times[1], times[0]])
+        let zone = try DateText.zone(query.zone)
+        #expect(try Temporal.storedDate(times[0], in: zone) == Temporal.instant("2026-11-01T05:30:00Z"))
+        #expect(try Temporal.storedDate(times[1], in: zone) == Temporal.instant("2026-03-08T07:30:00Z"))
+        for raw in times.prefix(2) {
+            #expect(throws: CLIError.self) { try Temporal.date(raw, in: zone) }
+        }
+    }
+
     @Test func remindersByStatusPeriodAndKeyword() async throws {
         let store = QueryStore()
         let now = try Temporal.instant("2026-06-02T03:00:00Z")
