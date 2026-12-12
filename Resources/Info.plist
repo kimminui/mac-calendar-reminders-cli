@@ -7,8 +7,8 @@
     <key>CFBundleName</key>
     <string>macagenda</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>macagenda reads calendars and events to show the agenda you request.</string>
+    <string>macagenda reads your calendars and events and can create, change or delete them when you run a command.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>macagenda reads reminder lists and due dates to show the agenda you request.</string>
+    <string>macagenda reads your lists and reminders and can create, complete, change or delete them when you run a command.</string>
 </dict>
 </plist>

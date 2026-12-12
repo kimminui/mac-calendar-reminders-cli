@@ -36,6 +36,15 @@ struct AdapterTests {
         #expect(throws: CLIError.self) { try ItemPatch.rule("daily:0:1") }
     }
 
+    @Test func multipleRulesCannotBeEditedAsASingleRule() throws {
+        let first = try ItemPatch.rule("daily")
+        let second = try ItemPatch.rule("weekly:2")
+        #expect(Mapping.recurrence(nil) == nil)
+        #expect(Mapping.recurrence([]) == nil)
+        #expect(Mapping.recurrence([first]) == "daily")
+        #expect(Mapping.recurrence([first, second]) == "custom")
+    }
+
     @Test func reminderRoundTripsPreserveDateSemantics() throws {
         let day = try ItemPatch.components("2027-07-15", zone: "America/Los_Angeles")
         #expect(day.calendar?.identifier == .gregorian)
@@ -82,6 +91,43 @@ struct AdapterTests {
         #expect(try Mapping.revision(initial) == fingerprint)
         #expect(try Mapping.revision(changed) != fingerprint)
         #expect(try Mapping.revision(initial, modified: Date(timeIntervalSince1970: 1)) != fingerprint)
+    }
+
+    @Test(arguments: Resource.allCases)
+    func exactWriteTargetIsRechecked(_ kind: Resource) throws {
+        let before = AgendaRecord(kind: kind, id: "target", title: "Fixture", writable: true, revision: "1")
+        var request = Mutation(kind: kind, action: .delete, id: before.id, confirm: true)
+        try EventKitReader.validateTarget(request, current: before, found: before)
+        var changed = before
+        changed.revision = "2"
+        #expect(throws: EventKitReader.conflict) {
+            try EventKitReader.validateTarget(request, current: before, found: changed)
+        }
+        changed = before
+        changed.id = "other"
+        #expect(throws: EventKitReader.notFound) {
+            try EventKitReader.validateTarget(request, current: before, found: changed)
+        }
+        changed = before
+        if kind.isContainer { changed.immutable = true }
+        else { changed.writable = false }
+        #expect(throws: EventKitReader.readOnly) {
+            try EventKitReader.validateTarget(request, current: before, found: changed)
+        }
+        request.revision = "stale"
+        #expect(throws: EventKitReader.conflict) {
+            try EventKitReader.validateTarget(request, current: before, found: before)
+        }
+    }
+
+    @Test func cancelledDeletionStopsAfterResolution() async throws {
+        let before = AgendaRecord(kind: .reminder, id: "target", title: "Fixture", writable: true, revision: "1")
+        let request = Mutation(kind: .reminder, action: .delete, id: before.id, confirm: true)
+        let task = Task { @MainActor in
+            try EventKitReader.validateTarget(request, current: before, found: before)
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
     }
 
     // The following objects have no calendar and are never fetched or saved.

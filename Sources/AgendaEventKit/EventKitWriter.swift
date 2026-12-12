@@ -26,20 +26,11 @@ extension EventKitReader: AgendaWriter {
         // Do not reuse objects cached during the preview or a previous operation.
         let writer = EventKitReader()
         try writer.requireAccess(change.kind.service)
-        if change.action != .create {
-            guard let id = change.id, let current, current.id == id, current.kind == change.kind else {
-                throw Self.notFound
-            }
-            let latest = try writer.get(change.kind, id: id, occurrence: change.occurrence)
-            guard latest.revision == current.revision,
-                  change.revision == nil || change.revision == latest.revision else { throw Self.conflict }
-            guard latest.writable, !change.kind.isContainer || latest.immutable != true else { throw Self.readOnly }
-        }
         do {
             switch change.kind {
-            case .calendar, .reminderList: return try writer.writeContainer(change)
+            case .calendar, .reminderList: return try writer.writeContainer(change, current: current)
             case .event: return try writer.writeEvent(change, current: current)
-            case .reminder: return try writer.writeReminder(change)
+            case .reminder: return try writer.writeReminder(change, current: current)
             }
         } catch let error as CLIError {
             throw error
@@ -51,7 +42,18 @@ extension EventKitReader: AgendaWriter {
         }
     }
 
-    private func writeContainer(_ change: Mutation) throws -> AgendaRecord? {
+    /// Validate the exact object we are about to edit or delete. Resolving its
+    /// ID again after this check could pick up a different revision.
+    static func validateTarget(_ change: Mutation, current: AgendaRecord?, found: AgendaRecord) throws {
+        try Task.checkCancellation()
+        guard let current, current.id == change.id, current.kind == change.kind,
+              found.id == current.id, found.kind == current.kind else { throw notFound }
+        guard found.revision == current.revision,
+              change.revision == nil || change.revision == found.revision else { throw conflict }
+        guard found.writable, !found.kind.isContainer || found.immutable != true else { throw readOnly }
+    }
+
+    private func writeContainer(_ change: Mutation, current: AgendaRecord?) throws -> AgendaRecord? {
         let service = change.kind.service
         let calendar: EKCalendar
         if change.action == .create {
@@ -62,8 +64,10 @@ extension EventKitReader: AgendaWriter {
         } else {
             guard let id = change.id else { throw Self.notFound }
             calendar = try writableContainer(service, id: id)
-            guard !calendar.isImmutable else { throw Self.readOnly }
+            let found = try Mapping.container(calendar, service: service, defaultID: defaultCalendar(service)?.calendarIdentifier)
+            try Self.validateTarget(change, current: current, found: found)
             if change.action == .delete {
+                try requireAccess(service)
                 try store.removeCalendar(calendar, commit: true)
                 return try verify(change, id: id)
             }
@@ -75,16 +79,17 @@ extension EventKitReader: AgendaWriter {
         return try verify(change, id: calendar.calendarIdentifier)
     }
 
-    private func writeReminder(_ change: Mutation) throws -> AgendaRecord? {
+    private func writeReminder(_ change: Mutation, current: AgendaRecord?) throws -> AgendaRecord? {
         let reminder: EKReminder
         if change.action == .create {
             reminder = EKReminder(eventStore: store)
         } else {
             guard let id = change.id, let fetched = store.calendarItem(withIdentifier: id) as? EKReminder,
-                  fetched.calendarItemIdentifier == id else { throw Self.notFound }
-            guard fetched.calendar?.allowsContentModifications == true else { throw Self.readOnly }
+                  let found = try Mapping.reminder(fetched) else { throw Self.notFound }
+            try Self.validateTarget(change, current: current, found: found)
             reminder = fetched
             if change.action == .delete {
+                try requireAccess(.reminders)
                 try store.remove(reminder, commit: true)
                 return try verify(change, id: id)
             }
@@ -103,12 +108,13 @@ extension EventKitReader: AgendaWriter {
             event = EKEvent(eventStore: store)
             span = .thisEvent
         } else {
-            guard let id = change.id, let current else { throw Self.notFound }
+            guard let id = change.id else { throw Self.notFound }
             event = try resolveEvent(id: id, occurrence: change.occurrence)
-            guard event.calendar?.allowsContentModifications == true else { throw Self.readOnly }
-            guard let found = try Mapping.event(event), found.revision == current.revision else { throw Self.conflict }
+            guard let found = try Mapping.event(event) else { throw Self.notFound }
+            try Self.validateTarget(change, current: current, found: found)
             span = try Self.span(change, record: found)
             if change.action == .delete {
+                try requireAccess(.events)
                 try store.remove(event, span: span, commit: true)
                 return try verify(change, id: id, occurrence: change.occurrence)
             }

@@ -33,7 +33,7 @@ enum Mapping {
         result.notes = item.notes
         result.url = item.url?.absoluteString
         result.alarms = item.alarms?.map(alarm).sorted()
-        result.recurrence = item.recurrenceRules?.first.map(rule)
+        result.recurrence = recurrence(item.recurrenceRules)
         result.recurring = item.hasRecurrenceRules
         return result
     }
@@ -114,6 +114,13 @@ enum Mapping {
         if let date = alarm.absoluteDate { return DateText.timestamp(date, in: .gmt) }
         guard let offset = Int(exactly: alarm.relativeOffset) else { return "custom" }
         return String(offset)
+    }
+
+    /// A change to recurrence replaces the whole array. Never present part of
+    /// a provider's rule set as a single editable rule.
+    static func recurrence(_ rules: [EKRecurrenceRule]?) -> String? {
+        guard let rules, let first = rules.first else { return nil }
+        return rules.count == 1 ? rule(first) : "custom"
     }
 
     static func rule(_ rule: EKRecurrenceRule) -> String {
