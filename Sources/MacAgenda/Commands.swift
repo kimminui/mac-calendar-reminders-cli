@@ -1,149 +1,136 @@
-import AgendaEventKit
 import AgendaCore
-import ArgumentParser
+import AgendaEventKit
+import Darwin
 import Foundation
-
-private let version = "0.1.0-dev"
-
-/// All subcommands share a single main-actor reader and the same output protocol.
-private protocol Operation: ParsableCommand {
-    @MainActor func execute(using reader: any AgendaReader) async throws
-}
-
-private struct Root: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "macagenda",
-        abstract: "Read Apple Calendar and Reminders on your Mac.",
-        version: version,
-        subcommands: [Doctor.self, Auth.self, Calendars.self, Lists.self, Agenda.self]
-    )
-}
-
-private struct Doctor: Operation {
-    static let configuration = CommandConfiguration(abstract: "Show local diagnostics without requesting access.")
-    @OptionGroup var output: Output
-
-    @MainActor func execute(using reader: any AgendaReader) async throws {
-        let details = [
-            "version": version,
-            "os": ProcessInfo.processInfo.operatingSystemVersionString,
-            "timeZone": TimeZone.current.identifier,
-            "events": reader.status(.events).rawValue,
-            "reminders": reader.status(.reminders).rawValue,
-        ]
-        try output.show(details) { details.keys.sorted().map { "\($0)\t\(details[$0] ?? "")" } }
-    }
-}
-
-private struct Auth: ParsableCommand {
-    static let configuration = CommandConfiguration(
-        abstract: "Check access or explicitly request permission for one service.",
-        subcommands: [Status.self, Request.self]
-    )
-
-    struct Status: Operation {
-        static let configuration = CommandConfiguration(abstract: "Show both access states without prompting.")
-        @OptionGroup var output: Output
-
-        @MainActor func execute(using reader: any AgendaReader) async throws {
-            let states = Dictionary(uniqueKeysWithValues: Service.allCases.map {
-                ($0.rawValue, reader.status($0).rawValue)
-            })
-            try output.show(states) { states.keys.sorted().map { "\($0)\t\(states[$0] ?? "")" } }
-        }
-    }
-
-    struct Request: Operation {
-        static let configuration = CommandConfiguration(abstract: "Ask macOS for full access to events or reminders.")
-        @Argument(help: "Choose events or reminders.") var service: String
-        @OptionGroup var output: Output
-
-        @MainActor func execute(using reader: any AgendaReader) async throws {
-            let selected = try parseService(service)
-            let state = try await reader.request(selected)
-            guard state == .fullAccess else {
-                throw CLIError(
-                    code: "PERMISSION_REQUIRED",
-                    message: "\(service) access: \(state.rawValue). Check System Settings > Privacy & Security."
-                )
-            }
-            try output.show([service: state.rawValue]) { ["\(service)\t\(state.rawValue)"] }
-        }
-    }
-}
-
-private func parseService(_ value: String) throws -> Service {
-    guard let result = Service(rawValue: value) else {
-        throw CLIError(code: "INVALID_ARGUMENT", message: "Choose events or reminders.")
-    }
-    return result
-}
-
-private struct Calendars: Operation {
-    static let configuration = CommandConfiguration(abstract: "List event calendars with IDs and account names.")
-    @OptionGroup var output: Output
-
-    @MainActor func execute(using reader: any AgendaReader) async throws {
-        try output.containers(reader.containers(.events))
-    }
-}
-
-private struct Lists: Operation {
-    static let configuration = CommandConfiguration(abstract: "List reminder lists with IDs and account names.")
-    @OptionGroup var output: Output
-
-    @MainActor func execute(using reader: any AgendaReader) async throws {
-        try output.containers(reader.containers(.reminders))
-    }
-}
-
-private struct Agenda: Operation {
-    static let configuration = CommandConfiguration(
-        abstract: "Show overlapping events and reminders due on one calendar day."
-    )
-    @Option(help: "Gregorian YYYY-MM-DD. Defaults to today in the selected zone.") var date: String?
-    @Option(help: "Time zone such as Asia/Seoul. Defaults to the Mac's current zone.") var tz: String?
-    @Option(help: "Limit access to events or reminders. Default requires both.") var only: String?
-    @Option(name: .customLong("calendar-id"), help: "Limit events to this calendar ID. Repeatable.")
-    var calendarIDs: [String] = []
-    @Option(name: .customLong("list-id"), help: "Limit reminders to this list ID. Repeatable.")
-    var listIDs: [String] = []
-    @Flag(help: "Include completed reminders due that day.") var includeCompleted = false
-    @OptionGroup var output: Output
-
-    @MainActor func execute(using reader: any AgendaReader) async throws {
-        let day = try await DailyAgenda.read(
-            from: reader, date: date, zone: tz, only: try only.map(parseService),
-            calendarIDs: calendarIDs, listIDs: listIDs, includeCompleted: includeCompleted
-        )
-        try output.agenda(day)
-    }
-}
 
 @main
 enum MacAgenda {
     @MainActor static func main() async {
+        let args = Array(CommandLine.arguments.dropFirst())
+        let asJSON = args.contains("--json")
         do {
-            var parsed = try Root.parseAsRoot()
-            if let command = parsed as? any Operation {
-                try await command.execute(using: EventKitReader())
-            } else {
-                try parsed.run()
+            if args == ["--version"] { print(Catalog.version); return }
+            if args.isEmpty || args.first == "help" || args.last == "--help" || args.last == "-h" {
+                let path = args.first == "help" ? args.dropFirst() : args.dropLast()
+                print(try Discovery.help(path.joined(separator: " ")))
+                return
             }
+            guard let spec = Catalog.commands.first(where: { args.starts(with: $0.command.components(separatedBy: " ")) })
+            else { throw invalid("Unknown or incomplete command. See macagenda --help.") }
+            let count = spec.command.components(separatedBy: " ").count
+            let input = try Input(spec: spec, arguments: Array(args.dropFirst(count)))
+            let task = Task { @MainActor in try await input.execute(using: EventKitReader()) }
+            let interrupts = [SIGINT, SIGTERM].map { number in
+                signal(number, SIG_IGN)
+                let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+                source.setEventHandler { task.cancel() }
+                source.resume()
+                return source
+            }
+            // Native synchronous calls cannot be cancelled. A pending receipt survives a hard stop.
+            let writing = input.isWrite && !input.flag("dry-run")
+            let watchdog = DispatchSource.makeTimerSource(queue: .global())
+            watchdog.schedule(deadline: .now() + 120)
+            watchdog.setEventHandler {
+                Output.fail(CLIError(code: writing ? "OUTCOME_UNKNOWN" : "TIMEOUT",
+                                     message: "Execution deadline reached. Check the result before retrying."), asJSON: asJSON)
+            }
+            watchdog.resume()
+            defer {
+                watchdog.cancel()
+                interrupts.forEach { $0.cancel() }
+            }
+            try await task.value
+        } catch let error as CLIError {
+            Output.fail(error, asJSON: asJSON)
+        } catch is CancellationError {
+            Output.fail(CLIError(code: "CANCELLED", message: "Request cancelled."), asJSON: asJSON)
         } catch {
-            let failure: CLIError
-            if let issue = error as? CLIError {
-                failure = issue
-            } else {
-                let status = Root.exitCode(for: error)
-                if status == .success { Root.exit(withError: error) }
-                let usage = status == .validationFailure
-                failure = CLIError(
-                    code: usage ? "INVALID_ARGUMENT" : "INTERNAL_ERROR",
-                    message: usage ? Root.message(for: error) : "Could not complete the operation."
-                )
-            }
-            Output.fail(failure, asJSON: CommandLine.arguments.contains("--json"))
+            Output.fail(CLIError(code: "INTERNAL_ERROR", message: "Could not complete the operation."), asJSON: asJSON)
         }
+    }
+}
+
+extension Input {
+    var isWrite: Bool {
+        guard let verb = spec.command.split(separator: " ").last else { return false }
+        return Action(rawValue: String(verb)) != nil
+    }
+
+    @MainActor
+    func execute(using store: any AgendaWriter) async throws {
+        let output = Output(input: self)
+        switch spec.command {
+        case "doctor", "auth status":
+            var states = Dictionary(uniqueKeysWithValues: Service.allCases.map {
+                ($0.rawValue, store.status($0).rawValue)
+            })
+            if spec.command == "doctor" {
+                states["version"] = Catalog.version
+                states["os"] = ProcessInfo.processInfo.operatingSystemVersionString
+                states["timeZone"] = TimeZone.current.identifier
+            }
+            try output.single(states)
+        case "auth request":
+            guard let name = self["service"], let service = Service(rawValue: name) else {
+                throw invalid("Choose events or reminders.")
+            }
+            let state = flag("dry-run") ? store.status(service) : try await store.request(service)
+            guard flag("dry-run") || state == .fullAccess else {
+                throw CLIError(code: "PERMISSION_REQUIRED",
+                               message: "\(name) access: \(state.rawValue). Check System Settings > Privacy & Security.")
+            }
+            try output.single([name: state.rawValue])
+        case "schema": try output.render(Discovery.schema(self["command"]))
+        case "capabilities": try output.single(Discovery.capabilities)
+        case "calendars", "lists":
+            let rows = try store.containers(spec.command == "calendars" ? .events : .reminders)
+            try output.collection(rows.sorted { ($0.source, $0.title, $0.id) < ($1.source, $1.title, $1.id) })
+        case "agenda":
+            let day = try await DailyAgenda.read(
+                from: store, date: self["date"], zone: self["tz"], only: self["only"].flatMap(Service.init),
+                calendarIDs: many("calendar-id"), listIDs: many("list-id"), includeCompleted: flag("include-completed")
+            )
+            try output.collection(day.items, day: day)
+        default:
+            let path = spec.command.components(separatedBy: " ")
+            guard path.count == 2, let kind = Resource(rawValue: path[0]) else { throw invalid("Unknown resource.") }
+            if let action = Action(rawValue: path[1]) {
+                let change = mutation(kind, action)
+                let result = try await MutationService.perform(change, using: store)
+                try output.single(result)
+            } else if path[1] == "get", let id = self["id"] {
+                try output.single(store.get(kind, id: id, occurrence: self["occurrence"]))
+            } else {
+                var query = RecordQuery()
+                query.date = self["date"]
+                query.from = self["from"]
+                query.to = self["to"]
+                query.zone = self["tz"]
+                query.containerIDs = many(kind == .event ? "calendar-id" : "list-id")
+                query.keyword = self["query"]
+                query.conflicts = path[1] == "conflicts"
+                query.excludeID = self["exclude-id"]
+                query.status = self["status"].flatMap(ReminderStatus.init) ?? .all
+                try output.collection(await query.read(kind, using: store))
+            }
+        }
+    }
+
+    func mutation(_ kind: Resource, _ action: Action) -> Mutation {
+        let mapped = ["calendar-id": "containerID", "list-id": "containerID", "source-id": "sourceID",
+                      "all-day": "allDay", "tz": "timeZone", "alarm": "alarms"]
+        var values = [String: String]()
+        for name in ["title", "color", "start", "end", "due", "notes", "url", "priority", "location", "recurrence"]
+            + Array(mapped.keys) {
+            if let supplied = entries[name] {
+                values[mapped[name] ?? name] = supplied.joined(separator: ",")
+            }
+        }
+        return Mutation(
+            kind: kind, action: action, id: self["id"], occurrence: self["occurrence"], scope: self["scope"],
+            revision: self["revision"], values: values, clear: Set(cleared.map { mapped[$0] ?? $0 }),
+            dryRun: flag("dry-run"), confirm: flag("confirm"), idempotencyKey: self["idempotency-key"]
+        )
     }
 }
