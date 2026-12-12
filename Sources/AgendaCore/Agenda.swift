@@ -14,6 +14,14 @@ public struct ContainerInfo: Encodable, Sendable {
     public let source: String
     public let writable: Bool
     public let isDefault: Bool
+
+    public init(id: String, title: String, source: String, writable: Bool, isDefault: Bool) {
+        self.id = id
+        self.title = title
+        self.source = source
+        self.writable = writable
+        self.isDefault = isDefault
+    }
 }
 
 public struct AgendaItem: Encodable, Sendable {
@@ -27,6 +35,19 @@ public struct AgendaItem: Encodable, Sendable {
     public let allDay: Bool
     public let completed: Bool?
     public let occurrence: String?
+
+    public init(kind: Service, id: String, containerID: String, title: String, start: String,
+                end: String?, allDay: Bool, completed: Bool?, occurrence: String?) {
+        self.kind = kind
+        self.id = id
+        self.containerID = containerID
+        self.title = title
+        self.start = start
+        self.end = end
+        self.allDay = allDay
+        self.completed = completed
+        self.occurrence = occurrence
+    }
 }
 
 public struct CLIError: Error, Encodable, Equatable, Sendable {

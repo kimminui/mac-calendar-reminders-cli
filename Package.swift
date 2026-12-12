@@ -9,17 +9,12 @@ let package = Package(
     name: "mac-calendar-reminders-cli",
     platforms: [.macOS(.v14)],
     products: [.executable(name: "macagenda", targets: ["MacAgenda"])],
-    dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0")
-    ],
     targets: [
         .target(name: "AgendaCore"),
+        .target(name: "AgendaEventKit", dependencies: ["AgendaCore"]),
         .executableTarget(
             name: "MacAgenda",
-            dependencies: [
-                "AgendaCore",
-                .product(name: "ArgumentParser", package: "swift-argument-parser"),
-            ],
+            dependencies: ["AgendaCore", "AgendaEventKit"],
             linkerSettings: [
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
@@ -27,6 +22,8 @@ let package = Package(
                 ])
             ]
         ),
+        .testTarget(name: "MacAgendaTests", dependencies: ["AgendaCore", "MacAgenda"]),
         .testTarget(name: "AgendaCoreTests", dependencies: ["AgendaCore"]),
+        .testTarget(name: "AgendaEventKitTests", dependencies: ["AgendaCore", "AgendaEventKit"]),
     ]
 )

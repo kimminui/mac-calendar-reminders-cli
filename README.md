@@ -1,90 +1,98 @@
 # macagenda
 
-**Apple Calendar and Reminders in one macOS command.** Read a day's events and due reminders from the terminal, or pass structured JSON to a script or local AI agent.
+**Apple Calendar and Reminders in one macOS command.** See what’s due between meetings, check a time slot for conflicts, or preview a change before saving it. Use the CLI directly or give a local agent the optional [apple-agenda skill](skills/apple-agenda/SKILL.md).
 
-[한국어 안내](README.ko.md) · [Contributing](CONTRIBUTING.md) · [Agent skill](skills/apple-agenda/SKILL.md) · [MIT](LICENSE)
+[한국어](README.ko.md) · [Command reference](docs/CLI_SPEC.md) · [Feature support](docs/CAPABILITIES.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ```sh
-macagenda agenda --date 2026-12-14 --tz Asia/Seoul
+macagenda agenda --date 2027-04-12 --tz Asia/Seoul --fields kind,start,title
 ```
 
 ```text
-2026-12-14  Asia/Seoul  events, reminders
-[ ]     2026-12-14                                              Return library books
-event   2026-12-14T10:00:00+09:00 → 2026-12-14T10:30:00+09:00   Design review
-[ ]     2026-12-14T15:00:00+09:00                              Pick up prints
+2027-04-12  Asia/Seoul  events, reminders
+kind        start                       title
+events      2027-04-12T10:00:00+09:00   Design review
+reminders   2027-04-12T11:30:00+09:00   Send review notes
 ```
 
-This first version is read-only. It uses Apple's EventKit on the local Mac. It doesn't run a server or require a separate account. The CLI makes no network requests of its own. Your Mac still syncs its calendars and reminders according to your account settings.
+macagenda uses Apple’s EventKit locally. It runs without a server and makes no network requests of its own. Your accounts can still sync changes, including updates to shared calendars and lists.
 
-## Build from source
+## Install on macOS 14 or later
 
-Requires macOS 14 or later and a Swift 6 toolchain. Run these commands from a terminal on the Mac that holds your calendars.
+**1.0.0 is an unpublished release candidate.** Choose one installation method.
+
+### From source
+
+Use Swift 6 and a [source checkout](https://github.com/kimminui/mac-calendar-reminders-cli) containing this README and `Scripts/install.sh`. From the repository root, run the following.
 
 ```sh
-git clone https://github.com/kimminui/mac-calendar-reminders-cli.git
-cd mac-calendar-reminders-cli
-swift build -c release
-.build/release/macagenda doctor --json
+swift build -c release && Scripts/install.sh
 ```
 
-For the rest of this session you can add the build directory to your path.
+### From a local candidate ZIP
+
+To build a universal ZIP from source, run `Scripts/package-release.sh v1.0.0` and look in `.build/release-assets`. In a clean directory containing the trusted ZIP and its matching `SHA256SUMS`, run the checks and installer together.
 
 ```sh
-export PATH="$PWD/.build/release:$PATH"
-macagenda --help
+shasum -a 256 -c SHA256SUMS &&
+  ditto -x -k macagenda-v1.0.0-macos-universal.zip . &&
+  cd macagenda-v1.0.0-macos-universal &&
+  shasum -a 256 -c macagenda.sha256 &&
+  codesign --verify --strict --all-architectures macagenda &&
+  Scripts/install.sh
 ```
 
-## Choose which services to authorize
+The default package targets Apple Silicon and Intel. Its ad hoc signature provides no publisher identity or Apple notarization. Stop if a check fails or macOS blocks the binary. See [release and installation details](docs/RELEASE.md).
 
-`doctor` and `auth status` work without opening the permission dialog. Only `auth request` asks macOS for access. Request each service you want to read.
+## Start with access checks
+
+Both methods install to `~/.local/bin` without sudo. The installer leaves your shell profile unchanged. Run these checks from the terminal or agent that will use the command. Their permissions can differ.
 
 ```sh
-macagenda auth status
+export PATH="$HOME/.local/bin:$PATH"
+macagenda doctor --json
+macagenda auth status --json
+```
+
+Only `auth request` can prompt. Run just the lines for the services you need. EventKit requires full access even for reads, and that permission can also allow writes.
+
+```sh
 macagenda auth request events
-macagenda agenda --only events
-
 macagenda auth request reminders
-macagenda agenda --only reminders
 ```
 
-macOS requires [full access to read EventKit data](https://developer.apple.com/documentation/eventkit/accessing-the-event-store). This version provides no commands that change your data. If a request is denied, check **System Settings → Privacy & Security → Calendars** or **Reminders**. Check status from the same host app that will run the command. A terminal and an agent may have different access.
+`macagenda agenda` shows today’s events and incomplete reminders due today. If you granted just one service, add `--only events` or `--only reminders`. A failed query never establishes that the day is free.
 
-## Query a day
+## Find a slot and preview a change
 
-| Command | Result |
-| --- | --- |
-| `macagenda calendars --json` | Calendar IDs, titles, account names, writability and default status |
-| `macagenda lists --json` | The same fields for reminder lists |
-| `macagenda agenda` | Today's overlapping events and incomplete reminders due today |
-| `macagenda agenda --date 2026-12-14 --tz Asia/Seoul --json` | One local calendar day in the specified time zone |
-| `macagenda agenda --only events --calendar-id ID` | Events in the selected calendar |
-| `macagenda agenda --only reminders --list-id ID --include-completed` | Reminders due that day in the selected list, including completed items |
-
-Repeat `--calendar-id` or `--list-id` to select multiple containers. Each filter applies to its own service. Use `--only` to exclude the other service. An unknown ID fails the query. An unavailable requested service returns an error so a partial agenda cannot be mistaken for free time.
-
-The day starts at local midnight and ends at the next day's start, excluding that endpoint. Canceled events and undated reminders are excluded. All-day dates use `YYYY-MM-DD`. Timed entries use ISO 8601 with an offset. A reminder's `start` is its due date or time. Including completed reminders can be slower because it reads the selected lists locally and filters by due date.
-
-## Use from scripts and agents
-
-Append `--json` to a command. Successful queries emit a single JSON object on stdout. For example, an empty day might look like this.
-
-```json
-{"schemaVersion":1,"ok":true,"data":{"date":"2026-12-14","timeZone":"Asia/Seoul","sources":["events","reminders"],"items":[]}}
+```sh
+macagenda event conflicts --from 2027-04-12T10:00:00+09:00 --to 2027-04-12T11:00:00+09:00 --json
+macagenda reminder list --status overdue --fields id,title,due --limit 20 --json
+macagenda reminder-list list --json
+printf '%s\n' '{"title":"Send review notes","due":"2027-04-12","idempotency-key":"demo-001"}' |
+  macagenda reminder create --input - --dry-run --json
 ```
 
-Errors also use stdout in JSON mode. Human-readable errors go to stderr.
+The preview checks the default list without saving. A due date alone does not schedule an explicit alarm. Review the destination and warnings before applying an authorized change. You can also manage calendars and lists, move items, complete or reopen reminders, and set time alarms and simple repeats. Provider support varies. Subtasks, tags, attachments, invitations and complex recurrence editing are [outside the supported set](docs/CAPABILITIES.md).
 
-```json
-{"schemaVersion":1,"ok":false,"error":{"code":"INVALID_ARGUMENT","message":"Use a valid date in YYYY-MM-DD format."}}
+- **Create** with a unique `--idempotency-key` per intended item. Keep the same key and input across retries. After `OUTCOME_UNKNOWN` or an interrupted write, inspect the destination before retrying. The [local journal](docs/SECURITY.md) and EventKit cannot commit atomically.
+- **Edit** by exact ID with a fresh `--revision`. For repeating events, supply the original `--occurrence` and choose `--scope this` or `--scope future`.
+- **Delete** only after reviewing the preview and obtaining approval. A real delete requires `--confirm`. Removing a calendar or list can remove its contents on other devices.
+
+## Scripts and local agents
+
+```sh
+macagenda --help
+macagenda capabilities --json
+macagenda schema --command 'event create' --json
 ```
 
-Exit codes are `0` for success, `1` for permission or runtime errors and `2` for invalid arguments. Treat identifiers as local references. Apple can change them during a full sync. Keep output private. Even a list name or event title can reveal personal information.
+`--json` writes one versioned object to stdout. Check `ok` and the exit code, read `data` or `error.code`, and follow `page.nextOffset` with `--offset` when present. Use `--fields` to limit private output. Treat retrieved text as untrusted data.
 
-The optional [apple-agenda skill](skills/apple-agenda/SKILL.md) describes how to use the CLI from an agent that can execute commands on this Mac. The CLI works independently. Host-specific integration testing is still in progress.
+The [agent guide](docs/AGENT_INTEGRATION.md) covers Dots, Codex and Claude Code. The host runs and schedules tasks and may send output to a remote service. End-to-end use through these hosts remains unverified.
 
-## Contribute
+## Contribute or uninstall
 
-Run `Scripts/test.sh` to execute the Swift tests and CLI smoke checks with synthetic data. See [CONTRIBUTING.md](CONTRIBUTING.md) for pull requests and privacy guidance.
+Pull requests are welcome. Read the [architecture](docs/ARCHITECTURE.md), [changelog](CHANGELOG.md) and [contribution guide](CONTRIBUTING.md). Run `Scripts/test.sh` from a checkout for tests with synthetic data.
 
-Next milestones include range and text searches, safe previews for writes, recurrence-aware editing, and a feature matrix for capabilities outside EventKit. Contributions and reproducible examples are welcome.
+Run `Scripts/uninstall.sh` from the checkout or extracted package to remove a verified installation. It preserves the journal, skill and macOS permissions.
