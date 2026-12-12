@@ -17,5 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version
-      - run: swift build
+      - run: swift build -Xswiftc -warnings-as-errors
       - run: Scripts/test.sh
+      - run: swift build -c release
+      - run: Tests/install-smoke.sh .build/release/macagenda
